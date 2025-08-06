@@ -970,10 +970,10 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                     ${signal.signalType} ${signal.symbol} (${signal.timeframe})
                 </div>
                 <div class="signal-timestamp">${new Date(signal.timestamp).toLocaleString()}</div>
-                <div class="confidence-badge ${confidenceClass}">
-                    ${signal.confidence}% Confidence
+import React, { useState, useEffect, useRef } from 'react';
+import { Bot, Zap, TrendingUp, TrendingDown, Activity, Globe, Settings, Play, Pause, RefreshCw, AlertCircle, CheckCircle } from 'lucide-react';
                 </div>
-            </div>
+interface YFinanceSignal {
             <div class="signal-details">
                 <div class="detail-item"><div class="detail-label">Entry (E)</div><div class="detail-value entry-price">${signal.entryPrice}</div></div>
                 <div class="detail-item"><div class="detail-label">Stop Loss (SL)</div><div class="detail-value stop-loss">${signal.stopLoss}</div></div>
@@ -990,20 +990,29 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
             <div style="background: rgba(0, 0, 0, 0.3); padding: 15px; border-radius: 8px; margin-top: 15px; font-size: 0.9rem; line-height: 1.4;">
                 <strong>Analysis:</strong> ${signal.analysis}
             </div>
+  atr?: number;
+  brokenLevel?: number;
+  targets?: {
+    target1: number;
+    target2: number;
+    target3: number;
+  };
             <button class="copy-trade-btn" onclick="copyTradeDetails('${signal.symbol}', '${signal.signalType}', '${signal.entryPrice}', '${signal.stopLoss}', '${signal.takeProfit}')">
                 📋 Copy Trade Details
-            </button>
+interface YFinanceDataDashboardProps {
             <div class="signal-status">Active</div>`;
         
         signalsContainer.insertBefore(signalCard, signalsContainer.firstChild);
         
-        const signalCards = signalsContainer.querySelectorAll('.signal-card');
+const ForexDataDashboard: React.FC<YFinanceDataDashboardProps> = ({ isBotRunning, setIsBotRunning }) => {
         if (signalCards.length > 10) {
             signalsContainer.removeChild(signalCards[signalCards.length - 1]);
         }
-    }
+  const [signals, setSignals] = useState<YFinanceSignal[]>([]);
 
     function updateSMCStatistics(signal: any) {
+  const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected');
+  const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
         signal.confirmations.forEach((confirmation: string) => {
             const elIdMap = { 'BOS': 'bosCount', 'CHoCH': 'chochCount', 'Order Block': 'orderBlocks', 'Fair Value Gap': 'fvgCount' };
             for (const key in elIdMap) {
@@ -1016,12 +1025,13 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
         
         const activeSignalsEl = document.getElementById('activeSignals');
         if (activeSignalsEl) activeSignalsEl.textContent = (parseInt(activeSignalsEl.textContent!) + 1).toString();
+  const priceIntervalRef = useRef<NodeJS.Timeout | null>(null);
     }
 
-    // --- Core Bot Logic ---
-    async function performAdvancedSMCAnalysis(symbol: string, priceData: { price: string; }, timeframe: string) {
-        try {
-            const analysisResult = smcEngine.analyzeSMCPatterns(symbol, priceData);
+    'EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'AUDUSD', 'USDCAD', 'NZDUSD',
+    'EURJPY', 'GBPJPY', 'EURGBP', 'EURAUD', 'GBPAUD', 'AUDCAD', 'CADJPY',
+    'CHFJPY', 'AUDCHF', 'CADCHF', 'EURCHF', 'GBPCHF', 'NZDCAD', 'NZDJPY',
+    'AUDNZD', 'XAUUSD', 'XAGUSD', 'USOIL', 'US30'
 
             if (analysisResult) {
                 if (smcEngine.validateSignalQuality(analysisResult)) {
@@ -1035,35 +1045,111 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                     
                     signals.forEach(signal => {
                         updateSMCStatistics(signal);
+  const checkYFinanceConnection = async () => {
+    try {
+      setConnectionStatus('connecting');
+      const response = await fetch('http://localhost:5001/api/health', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+      
+      if (response.ok) {
+        const data = await response.json();
+        setConnectionStatus('connected');
+        addLog('✅ yfinance service connected successfully', 'success');
+        return true;
+      } else {
+        throw new Error(`HTTP ${response.status}`);
+      }
+    } catch (error) {
+      setConnectionStatus('error');
+      addLog(`❌ yfinance service connection failed: ${error.message}`, 'error');
+      return false;
+    }
+  };
+
+  const fetchLivePrices = async () => {
+    if (!isRunning) return;
+    
+    const symbolsToFetch = selectedSymbol === 'ALL' ? forexSymbols.slice(0, 10) : [selectedSymbol];
+    
+    try {
+      for (const symbol of symbolsToFetch) {
+        try {
+          const response = await fetch(`http://localhost:5001/api/forex-data?pair=${symbol}`, {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            signal: AbortSignal.timeout(10000)
+          });
+          
+          if (response.ok) {
+            const priceData = await response.json();
+            setMarketData(prev => ({
+              ...prev,
+              [symbol]: priceData
+            }));
+            setLastUpdate(new Date());
+          } else {
+            addLog(`⚠️ Failed to fetch price for ${symbol}: HTTP ${response.status}`, 'warning');
+          }
+        } catch (error) {
+          addLog(`❌ Price fetch error for ${symbol}: ${error.message}`, 'error');
+        }
+        
+        // Small delay between requests
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      
+      setStats(prev => ({
+        ...prev,
+        priceUpdates: prev.priceUpdates + 1,
+        activeSymbols: symbolsToFetch.length
+      }));
+      
+    } catch (error) {
+      addLog(`❌ Live price fetch failed: ${error.message}`, 'error');
+    }
+  };
+
                         displayProfessionalSignal(signal);
-                        log(`🎯 ${signal.signalType} signal for ${symbol} (R:R ${signal.riskReward}): Confidence: ${signal.confidence}%`, 'success');
+    addLog(`🔍 Analyzing ${symbol} on ${timeframe} with yfinance...`, 'info');
+    
                     });
-                    
+      const response = await fetch('http://localhost:5001/api/analyze-symbol', {
                     return signals;
                 } else {
                     const confidence = smcEngine.calculateConfidence(analysisResult.confirmations);
                     const primaryCount = analysisResult.confirmations.filter((c: string) => c.includes('BOS') || c.includes('CHoCH')).length;
                     log(`[${symbol}] Analysis complete. No signal. Confidence: ${confidence}%. Confirmations: ${analysisResult.confirmations.length}. Primary: ${primaryCount}.`);
+        signal: AbortSignal.timeout(15000)
                 }
             }
             
-            return null;
-            
+        const result = await response.json();
         } catch (error) {
             console.error('SMC Analysis Error:', error);
             return null;
+      const result = await response.json();
         }
     }
 
-    async function startAnalysis(symbol: string, timeframe: string) {
-        log(`Initializing analysis for ${symbol} (${timeframe})...`);
+      if (error.name === 'AbortError') {
+        addLog(`⏱️ Analysis timeout for ${symbol} on ${timeframe}`, 'warning');
+      } else {
+        addLog(`❌ Error analyzing ${symbol} on ${timeframe}: ${error.message}`, 'error');
+      }
         
         const fetchData = () => fetchForexData(symbol);
         
         const analyze = async () => {
             const data = await fetchData();
-            if (data && data.length > 0) {
-                const lastPrice = data[data.length - 1].close;
+    const formattedSignal: YFinanceSignal = {
+      id: `yfinance-signal-${signal.symbol}-${signal.timeframe}-${Date.now()}`,
                 const priceData = { price: lastPrice.toString() };
                 
                 const signals = await performAdvancedSMCAnalysis(symbol, priceData, timeframe);
@@ -1079,22 +1165,27 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                     });
                 }
                 if (lastUpdateEl) lastUpdateEl.textContent = `Last Update: ${new Date().toLocaleTimeString()}`;
+      atr: signal.atr,
+      brokenLevel: signal.brokenLevel,
+      targets: signal.targets
                 updateMarketData();
             }
-        };
+    // Store in admin generated signals
+    const existingSignals = JSON.parse(localStorage.getItem('yfinance_generated_signals') || '[]');
 
         await analyze();
         const intervalId = setInterval(analyze, 60000);
         activeConnections.push({ symbol, timeframe, intervalId });
         updateMarketData();
-    }
+    localStorage.setItem('yfinance_generated_signals', JSON.stringify(existingSignals.slice(0, 100)));
     
-    function monitorActiveSignals() {
+      id: parseInt(formattedSignal.id.split('-')[4]) || Date.now(),
+      text: `${signal.symbol}\n${signal.signalType} NOW\nEntry ${signal.entryPrice}\nStop Loss ${signal.stopLoss}\nTake Profit ${signal.targets?.target1 || signal.takeProfit}\nConfidence ${signal.confidence}%\n\n${signal.analysis}`,
         setTradeHistory(prevTradeHistory => {
-            const updatedTrades = prevTradeHistory.map(signal => {
+      from: 'yfinance Signal Generator',
                 if (signal.status === 'active') {
-                    const currentPrice = lastData[signal.symbol];
-                    if (!currentPrice) return signal;
+      message_id: parseInt(formattedSignal.id.split('-')[4]) || Date.now(),
+      update_id: parseInt(formattedSignal.id.split('-')[4]) || Date.now()
 
                     if (signal.direction === 'bullish' && currentPrice <= signal.stopLoss) {
                         signal.status = 'sl_hit';
@@ -1105,10 +1196,10 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                         setLosses(prev => [...prev.filter(l => l.id !== signal.id), signal]);
                         updateSignalCard(signal);
                     } else if (signal.direction === 'bullish' && currentPrice >= signal.takeProfit) {
-                        signal.status = 'target_hit';
-                        setWins(prev => [...prev.filter(w => w.id !== signal.id), signal]);
-                        updateSignalCard(signal);
-                    } else if (signal.direction === 'bearish' && currentPrice <= signal.takeProfit) {
+      bosCount: prev.bosCount + (signal.confirmations?.some((c: string) => c.includes('BOS')) ? 1 : 0),
+      chochCount: prev.chochCount + (signal.confirmations?.some((c: string) => c.includes('CHoCH')) ? 1 : 0),
+      orderBlocks: prev.orderBlocks + (signal.confirmations?.some((c: string) => c.includes('Order Block')) ? 1 : 0),
+      fvgCount: prev.fvgCount + (signal.confirmations?.some((c: string) => c.includes('FVG')) ? 1 : 0)
                         signal.status = 'target_hit';
                         setWins(prev => [...prev.filter(w => w.id !== signal.id), signal]);
                         updateSignalCard(signal);
@@ -1118,7 +1209,7 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
             });
             return updatedTrades;
         });
-    }
+  };
 
     function updateSignalCard(signal: any) {
         const card = document.getElementById(signal.id);
@@ -1126,12 +1217,22 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
         card.classList.remove('bullish', 'bearish');
         if (signal.status === 'sl_hit') {
             card.classList.add('sl_hit');
+    // Check yfinance service connection first
+    const isConnected = await checkYFinanceConnection();
+    if (!isConnected) {
+      addLog('❌ Cannot start analysis - yfinance service not available', 'error');
+      return;
+    }
+
             card.querySelector('.signal-status')!.textContent = 'SL Hit';
-            log(`${signal.symbol} SL hit.`, 'error');
+    addLog('🚀 yfinance analysis started.', 'success');
             updateMarketData();
         } else if (signal.status === 'target_hit') {
             card.classList.add('target_hit');
-            card.querySelector('.signal-status')!.textContent = 'TP Hit';
+    
+    // Start live price feed
+    fetchLivePrices();
+    priceIntervalRef.current = setInterval(fetchLivePrices, 30000); // Every 30 seconds
             log(`${signal.symbol} TP hit!`, 'success');
             updateMarketData();
         }
@@ -1139,31 +1240,31 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
 
     // --- Window Functions (Event Handlers) ---
     (window as any).startBot = () => {
-        const selectedOptions = Array.from(symbolSelect.selectedOptions).map(option => option.value);
-        let selectedSymbols: string[];
-
-        if (selectedOptions.includes('ALL')) {
-            selectedSymbols = [...markets.stocks.symbols, ...markets.commodities.symbols, ...markets.forexMajors.symbols, ...markets.forexCrosses.symbols];
-        } else {
-            selectedSymbols = selectedOptions.filter(val => val && val !== 'ALL');
-        }
-
-        const timeframes = timeframeSelect.value === 'ALL' ? Array.from(timeframeSelect.options).slice(2).map(o => o.value) : [timeframeSelect.value];
-        if (selectedSymbols.length === 0 || !timeframes[0]) { return log('Please select at least one symbol and a timeframe.', 'error'); }
+        if (!isRunning) break;
         
-        const riskRewardValue = riskRewardSelect.value;
+        const result = await analyzeSymbolWithYFinance(symbol, selectedTimeframe);
+        
+        if (result && result.signalType && result.signalType !== 'NEUTRAL') {
+          processSignal(result);
+        } else if (result) {
+          addLog(`ℹ️ No signal for ${symbol} on ${selectedTimeframe}. Reason: ${result.analysis}`, 'info');
+        
+        
+        // Delay between symbol analysis
+        await new Promise(resolve => setTimeout(resolve, 3000));
         if (riskRewardValue === 'ALL') {
             (window as any).riskRewardRatios = [1.0, 1.5, 2.0, 2.5, 3.0];
         } else {
             const riskRewardRatio = parseFloat(riskRewardValue);
-            if (isNaN(riskRewardRatio) || riskRewardRatio < 1) { return log('Please enter a valid Risk:Reward Ratio >= 1.0', 'error'); }
             (window as any).riskRewardRatios = [riskRewardRatio];
         }
 
         updateStatus(true);
+    // Initial analysis
         log(`Starting bot...`, 'success');
         if (signalsContainer) signalsContainer.innerHTML = '';
-
+    // Set up interval for continuous analysis (every 2 minutes)
+    intervalRef.current = setInterval(runAnalysis, 120000);
         let delay = 0;
         selectedSymbols.forEach((symbol: string) => {
             timeframes.forEach((timeframe: string) => {
@@ -1172,12 +1273,18 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                 }, delay);
                 delay += 200;
             });
-        });
+    if (priceIntervalRef.current) {
+      clearInterval(priceIntervalRef.current);
+      priceIntervalRef.current = null;
+    }
+    setConnectionStatus('disconnected');
+    addLog('⏹️ yfinance analysis stopped.', 'warning');
         
         activeConnections.push({ symbol: 'MONITOR', timeframe: '1s', intervalId: setInterval(monitorActiveSignals, 1000) });
     };
 
     (window as any).stopBot = () => {
+    setMarketData({});
         log('Stopping bot...', 'error');
         activeConnections.forEach(conn => clearInterval(conn.intervalId));
         activeConnections = [];
@@ -1189,26 +1296,50 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
         if (isBotRunning) (window as any).stopBot();
         log('System refreshed. Ready for new configuration.');
         signalHistory = [];
-        setTradeHistory([]);
+    addLog('🔄 yfinance system refreshed.', 'success');
         setWins([]);
         setLosses([]);
-        if (signalsContainer) signalsContainer.innerHTML = '<div class="no-signals"><p>Configure settings and start the bot to receive real-time signals</p></div>';
-        updateMarketData();
+  const copyTradeDetails = (signal: YFinanceSignal) => {
+    const text = `Symbol: ${signal.symbol}\nType: ${signal.signalType}\nEntry: ${signal.entryPrice}\nStop Loss: ${signal.stopLoss}\nTake Profit: ${signal.takeProfit}\nConfidence: ${signal.confidence}%\nAnalysis: ${signal.analysis}`;
     };
 
     (window as any).copyTradeDetails = (symbol: string, signalType: string, entryPrice: string, stopLoss: string, takeProfit: string) => {
         const text = `Symbol: ${symbol}\nType: ${signalType}\nEntry: ${entryPrice}\nStop Loss: ${stopLoss}\nTake Profit: ${takeProfit}`;
         navigator.clipboard.writeText(text).then(() => {
             log('Trade details copied to clipboard!', 'success');
-        }, () => {
-            log('Failed to copy trade details.', 'error');
+    addLog('💱 yfinance SMC Signal Generator initialized', 'success');
+    addLog('📊 Ready to generate forex trading signals with real-time data', 'info');
+    
+    // Check connection on mount
+    checkYFinanceConnection();
         });
     };
 
     // --- Initialization ---
     populateSymbols();
+      if (priceIntervalRef.current) {
+        clearInterval(priceIntervalRef.current);
+      }
     log('SMC Pro Elite Bot initialized - Configure settings to start.');
   }, []);
+
+  const getConnectionStatusColor = () => {
+    switch (connectionStatus) {
+      case 'connected': return 'text-green-400';
+      case 'connecting': return 'text-yellow-400';
+      case 'error': return 'text-red-400';
+      default: return 'text-gray-400';
+    }
+  };
+
+  const getConnectionStatusIcon = () => {
+    switch (connectionStatus) {
+      case 'connected': return <CheckCircle className="w-4 h-4" />;
+      case 'connecting': return <div className="w-4 h-4 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin" />;
+      case 'error': return <AlertCircle className="w-4 h-4" />;
+      default: return <Globe className="w-4 h-4" />;
+    }
+  };
 
   return (
     <div>
@@ -1233,11 +1364,11 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
         .api-card { background: rgba(0, 0, 0, 0.3); padding: 15px; border-radius: 10px; text-align: center; border: 1px solid rgba(255, 255, 255, 0.1); }
         .api-name { font-weight: bold; margin-bottom: 5px; color: #4fc3f7; }
         .api-calls { font-size: 0.9rem; opacity: 0.8; }
-        .api-active { border-color: #4caf50; background: rgba(76, 175, 80, 0.1); }
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         .main-content { display: grid; grid-template-columns: 350px 1fr 350px; gap: 25px; margin-bottom: 30px; }
         .panel { background: rgba(0, 0, 0, 0.3); border-radius: 15px; padding: 25px; border: 1px solid rgba(255, 255, 255, 0.1); backdrop-filter: blur(5px); }
         .panel-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 20px; color: #00d4ff; display: flex; align-items: center; gap: 10px; }
-        .form-group { margin-bottom: 20px; }
+            yfinance Trading Settings
         .form-label { display: block; margin-bottom: 8px; font-weight: 500; color: #b0e0ff; }
         .form-control { width: 100%; padding: 12px 16px; border: 1px solid rgba(0, 212, 255, 0.3); border-radius: 8px; background: rgba(0, 212, 255, 0.05); color: white; font-size: 14px; transition: all 0.3s ease; }
         .form-control:focus { outline: none; border-color: #00d4ff; box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.2); }
@@ -1251,24 +1382,24 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
         .price-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); transition: all 0.3s ease; }
         .price-item.flash { background: rgba(79, 195, 247, 0.3); animation: flash 0.8s ease-out; }
         .price-item.verified { border-left: 3px solid #4caf50; background: rgba(76, 175, 80, 0.1); }
-        @keyframes flash { 0% { background: rgba(79, 195, 247, 0.5); } 100% { background: transparent; } }
-        .symbol-name { font-weight: bold; color: #4fc3f7; min-width: 80px; }
+                  <option value="XAUUSD">XAU/USD (Gold) ⭐</option>
+                  <option value="XAGUSD">XAG/USD (Silver)</option>
         .price-value { color: #4caf50; font-weight: bold; min-width: 80px; text-align: center; }
         .price-change { font-size: 12px; min-width: 60px; text-align: right; }
         .positive { color: #4caf50; }
         .negative { color: #f44336; }
         .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
         .stat-card { background: rgba(0, 0, 0, 0.3); padding: 15px; border-radius: 10px; text-align: center; border: 1px solid rgba(255, 255, 255, 0.1); }
-        .stat-label { font-size: 0.85rem; opacity: 0.8; margin-bottom: 5px; }
-        .stat-value { font-size: 1.2rem; font-weight: bold; color: #4fc3f7; }
-        .signals-section { grid-column: 1 / -1; background: rgba(0, 0, 0, 0.3); border-radius: 15px; padding: 25px; border: 1px solid rgba(255, 255, 255, 0.1); }
-        .signal-card { background: rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 20px; margin-bottom: 20px; border-left: 4px solid #4fc3f7; transition: all 0.3s ease; }
-        .signal-card.bearish { border-left-color: #f44336; }
-        .signal-card.completed { border-left-color: #4caf50; background: rgba(76, 175, 80, 0.1); }
-        .signal-card.stopped { border-left-color: #ff9800; background: rgba(255, 152, 0, 0.1); }
+                  <option value="EURUSD">EUR/USD</option>
+                  <option value="GBPUSD">GBP/USD</option>
+                  <option value="USDJPY">USD/JPY</option>
+                  <option value="USDCHF">USD/CHF</option>
+                  <option value="AUDUSD">AUD/USD</option>
+                  <option value="USDCAD">USD/CAD</option>
+                  <option value="NZDUSD">NZD/USD</option>
         .signal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
         .signal-type { font-size: 1.1rem; font-weight: bold; }
-        .signal-type.bullish { color: #4fc3f7; }
+                  {forexSymbols.filter(s => !['XAUUSD', 'XAGUSD', 'USOIL', 'US30', 'EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'AUDUSD', 'USDCAD', 'NZDUSD'].includes(s)).map(symbol => (
         .signal-type.bearish { color: #f44336; }
         .signal-status { padding: 4px 12px; border-radius: 12px; font-size: 0.8rem; font-weight: bold; background: rgba(0, 0, 0, 0.3); }
         .signal-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-bottom: 15px; }
@@ -1283,7 +1414,6 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
         .log-error { color: #f44336; }
         .log-warning { color: #ff9800; }
         .no-signals { text-align: center; padding: 40px; opacity: 0.7; }
-        .verification-badge { display: inline-flex; align-items: center; gap: 5px; background: rgba(76, 175, 80, 0.2); color: #4caf50; padding: 2px 8px; border-radius: 12px; font-size: 0.7rem; margin-left: 5px; }
         #insiderAnalysisContainer { padding: 20px; background: rgba(0, 0, 0, 0.3); border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.1); margin-top: 20px; font-size: 0.9rem; line-height: 1.6; }
         .sentiment-bullish { color: #4caf50; font-weight: bold; }
         .sentiment-bearish { color: #f44336; font-weight: bold; }
@@ -1297,7 +1427,7 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
       <div className="container">
         <div className="header">
           <h1 className="title">SMC Trading Bot</h1>
-          <p className="subtitle">Real-Time Smart Money Concepts - NO FAKE DATA</p>
+                <span>Start yfinance Analysis</span>
           <div className="header-actions">
             <button className="btn btn-secondary">Checkpoint</button>
             <button className="btn btn-secondary">Compare</button>
@@ -1310,12 +1440,28 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
           <div className="status-info">
             <div className="status-dot connected" id="statusDot"></div>
             <div>
-              <div id="statusText">System Connected</div>
-              <div style={{ fontSize: '0.8rem', opacity: 0.7 }} id="dataSource">Live data sources active</div>
+              <h2 className="text-2xl font-bold text-white tracking-wider">yfinance Data Service</h2>
+              <p className="text-gray-400">Real-time forex data with Smart Money Concepts analysis</p>
             </div>
           </div>
-          <div className="datetime-info">
-            <div id="currentDateTime"></div>
+          <div className="flex items-center space-x-4">
+            <div className="flex items-center space-x-2">
+              
+              <button
+                onClick={checkYFinanceConnection}
+                className="w-full bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white py-3 rounded-lg font-semibold transition-all flex items-center justify-center space-x-2"
+              >
+                <Globe className="w-4 h-4" />
+                <span>Test Connection</span>
+              </button>
+              <div className={getConnectionStatusColor()}>
+                {getConnectionStatusIcon()}
+              </div>
+              <span className={`text-sm ${getConnectionStatusColor()}`}>
+                {connectionStatus.charAt(0).toUpperCase() + connectionStatus.slice(1)}
+              </span>
+            </div>
+            yfinance Statistics
             <div style={{ fontSize: '0.8rem', opacity: 0.7 }}>Last Update: <span id="lastUpdate">Never</span></div>
           </div>
         </div>
@@ -1345,20 +1491,53 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                 <option value="1h">1 Hour</option>
                 <option value="4h">4 Hours</option>
                 <option value="1d">1 Day</option>
+        
+        {/* Live Price Feed */}
+        <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl border border-blue-500/30 p-6">
+          <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
+            <TrendingUp className="w-5 h-5 mr-2 text-blue-400" />
+            Live Forex Prices
+          </h3>
+          
+          <div className="space-y-2 max-h-64 overflow-y-auto futuristic-scrollbar">
+            {Object.keys(marketData).length === 0 ? (
+              <div className="text-center py-8 text-gray-400">
+                <p>🔄 Initializing forex data sources...</p>
+                <p className="text-xs mt-2">yfinance API integration</p>
+              </div>
+            ) : (
+              Object.entries(marketData).map(([symbol, data]) => (
+                <div key={symbol} className="flex justify-between items-center p-2 bg-gray-800/50 rounded-lg border border-transparent hover:border-blue-500/50 transition-all">
+                  <span className="text-blue-400 font-semibold text-sm">{symbol}</span>
+                  <div className="text-right">
+                    <div className={`font-bold ${data.change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      {data.price?.toFixed(symbol.includes('JPY') ? 3 : 5)}
+                    </div>
+                    <div className={`text-xs ${data.change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      {data.change >= 0 ? '+' : ''}{data.change_percent?.toFixed(2)}%
+                    </div>
+                  </div>
+                  <span className="text-xs text-gray-400">{data.provider}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
               </select>
             </div>
-            
+      {/* Live Trading Signals */}
+      <div className="bg-gray-900/50 backdrop-blur-sm rounded-xl border border-blue-500/30 p-6">
             <div className="form-group">
               <label className="form-label">Risk:Reward Ratio</label>
-              <select id="riskReward" className="form-control">
+          Live yfinance Signals ({signals.length})
                 <option value="1.0">1.0</option>
                 <option value="1.5">1.5</option>
                 <option value="2.0" selected>2.0</option>
                 <option value="2.5">2.5</option>
                 <option value="3.0">3.0</option>
                 <option value="ALL">ALL</option>
-              </select>
-            </div>
+              <p>Configure settings and start analysis for live signals</p>
+              <p className="text-sm mt-2 opacity-70">Real-time SMC structure analysis with yfinance data</p>
             
             <button className="btn btn-primary" onClick={() => (window as any).startBot()} id="startBtn">
               🚀 Start Real Data Analysis
@@ -1382,6 +1561,11 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
               <div className="stat-card">
                 <div className="stat-label">Signals Today</div>
                 <div className="stat-value" id="signalsToday">0</div>
+                      {signal.atr && (
+                        <div className="text-xs text-gray-500">
+                          ATR: {signal.atr.toFixed(5)} • Level: {signal.brokenLevel?.toFixed(5)}
+                        </div>
+                      )}
               </div>
               <div className="stat-card">
                 <div className="stat-label">Active Timeframes</div>
@@ -1389,7 +1573,7 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
               </div>
               <div className="stat-card">
                 <div className="stat-label">System Status</div>
-                <div className="stat-value" id="systemStatus">Ready</div>
+                <div className="grid grid-cols-3 gap-4 mb-4">
               </div>
               <div className="stat-card">
                 <div className="stat-label">BOS</div>
@@ -1403,10 +1587,27 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
                 <div className="stat-label">Order Blocks</div>
                 <div className="stat-value" id="orderBlocks">0</div>
               </div>
-              <div className="stat-card">
-                <div className="stat-label">FVG</div>
-                <div className="stat-value" id="fvgCount">0</div>
-              </div>
+                
+                {/* Multiple Targets */}
+                {signal.targets && (
+                  <div className="mb-4">
+                    <div className="text-sm font-semibold text-gray-300 mb-2">📍 Multiple Targets</div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="bg-green-600/20 rounded p-2 text-center">
+                        <div className="text-xs text-gray-400">TP1</div>
+                        <div className="text-green-400 font-bold text-sm">{signal.targets.target1}</div>
+                      </div>
+                      <div className="bg-green-600/20 rounded p-2 text-center">
+                        <div className="text-xs text-gray-400">TP2</div>
+                        <div className="text-green-400 font-bold text-sm">{signal.targets.target2}</div>
+                      </div>
+                      <div className="bg-green-600/20 rounded p-2 text-center">
+                        <div className="text-xs text-gray-400">TP3</div>
+                        <div className="text-green-400 font-bold text-sm">{signal.targets.target3}</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               <div className="stat-card">
                 <div className="stat-label">Active Signals</div>
                 <div className="stat-value" id="activeSignals">0</div>
@@ -1434,7 +1635,7 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
               ❌ Losses
             </button>
           </div>
-          {activeTab === 'signals' && (
+                  <span>Copy yfinance Trade Details</span>
             <div id="signalsContainer">
               <div className="no-signals">
                 <p> Configure settings and start analysis for live signals</p>
@@ -1442,8 +1643,9 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
               </div>
             </div>
           )}
+      {/* System Logs */}
           {activeTab === 'performance' && <TradePerformance trades={tradeHistory} />}
-          {activeTab === 'wins' && <TradePerformance trades={wins} />}
+        <h3 className="text-lg font-semibold text-white mb-4">📝 yfinance System Logs</h3>
           {activeTab === 'losses' && <TradePerformance trades={losses} />}
         </div>
 
@@ -1455,6 +1657,12 @@ const ForexDataDashboard = ({ isBotRunning, setIsBotRunning }: { isBotRunning: b
             </div>
           </div>
         </div>
+        
+        {lastUpdate && (
+          <div className="text-sm text-gray-400">
+            Last price update: {lastUpdate.toLocaleTimeString()}
+          </div>
+        )}
       </div>
     </div>
   );
